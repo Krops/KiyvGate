@@ -11,7 +11,6 @@ export interface Ambience {
   hemiSky: number; hemiGround: number; hemi: number;
   sun: number; ash: number; ashColor: number;
   /** 0 - під землею, 1 - просто неба. */ open: number;
-  danger: number;
   /** Сила бурі 0..1 (налаштування - ZoneDef.storm). */ storm?: number;
   hide?: 'surface' | 'under';
 }

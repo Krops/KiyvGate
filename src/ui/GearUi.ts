@@ -15,10 +15,10 @@ function traits(d: ItemData): [string, boolean][] {
   const out: [string, boolean][] = [];
   if (d.weapon) {
     const w = WEAPONS[d.weapon];
-    out.push([w.hands === 2 ? 'Дворучна зброя' : 'Одноручна зброя', true], [`Удар ${w.light[0].damage}, сильний ${w.heavy.damage}`, true]);
+    out.push([w.pace === 'slow' ? 'Повільна зброя' : 'Швидка зброя', true], [`Удар ${w.light[0].damage}, сильний ${w.heavy.damage}`, true]);
   }
   const b = d.block ?? (d.weapon ? WEAPONS[d.weapon].block : null);
-  if (b) out.push([`Блокує ${Math.round(b.absorb * 100)}% шкоди`, true]);
+  if (b) out.push([`${d.weapon ? 'Без щита блокує' : 'Блокує'} ${Math.round(b.absorb * 100)}% шкоди`, true]);
   for (const k in d.mods) { const v = d.mods[k as keyof Stats]!; out.push([MODS[k as keyof Stats](v), k === 'mobilityCost' ? v < 0 : v > 0]); }
   return out;
 }
@@ -90,7 +90,7 @@ export class GearUi {
     this.ghost.hidden = false;
     this.cell(ref)?.classList.add('lifted');
     const slot = GOODS[s.item].slot;
-    if (slot && !(slot === 'off' && this.game.gear.offLocked)) this.cell(`slot:${slot}`)?.classList.add('fits');
+    if (slot) this.cell(`slot:${slot}`)?.classList.add('fits');
     this.game.audio.play('ui');
   }
   private drop() {
@@ -198,7 +198,7 @@ export class GearUi {
     const g = this.game.gear, s = g.at(ref), slot = parseRef(ref).slot;
     if (!s) {
       if (!slot) return '';
-      return `<b>${SLOT_NAMES[slot]}</b><p>${slot === 'off' && g.offLocked ? 'Заблоковано: дворучна зброя займає обидві руки' : slot === 'main' ? "Порожньо: б'єш кулаками" : 'Порожньо'}</p>`;
+      return `<b>${SLOT_NAMES[slot]}</b><p>${slot === 'main' ? "Порожньо: б'єш кулаками" : 'Порожньо'}</p>`;
     }
     const d = GOODS[s.item];
     const act = d.slot ? `${pad ? 'X' : 'Права кнопка'}: ${slot ? 'зняти' : 'одягнути'}` : '';

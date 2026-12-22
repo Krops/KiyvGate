@@ -31,7 +31,7 @@ function rock(seed: number) {
 export const SHAPES = {
   box: idx(new THREE.BoxGeometry(1, 1, 1)),
   rbox: idx(new RoundedBoxGeometry(1, 1, 1, 2, 0.12)),
-  /** М'який мішок. */ bag: idx(new RoundedBoxGeometry(1, 1, 1, 4, 0.38)),
+  /** М'який мішок. */ bag: idx(new RoundedBoxGeometry(1, 1, 1, 2, 0.38)),
   cyl: idx(new THREE.CylinderGeometry(0.5, 0.5, 1, 20)),
   /** Тонкі труби й дроти. */ pipe: idx(new THREE.CylinderGeometry(0.5, 0.5, 1, 7)),
   taper: idx(new THREE.CylinderGeometry(0.36, 0.5, 1, 12)),
@@ -71,11 +71,24 @@ export const SHAPES = {
   })()),
 };
 export type Shape = keyof typeof SHAPES;
+/** Легші версії круглих форм для дрібних деталей: на розмірі до пів метра різниці не видно. */
+const SMALL: Partial<Record<Shape, THREE.BufferGeometry>> = {
+  torus: idx(new THREE.TorusGeometry(0.5, 0.14, 5, 14).rotateX(Math.PI / 2)),
+  ball: idx(new THREE.SphereGeometry(0.5, 12, 8)),
+  cyl: idx(new THREE.CylinderGeometry(0.5, 0.5, 1, 10)),
+  rbox: idx(new RoundedBoxGeometry(1, 1, 1, 1, 0.12)),
+};
 export interface PutOpts {
   /** Шар колізії: world блокує і камеру, prop - лише рух. */ c?: ColliderLayer;
   glow?: boolean; /** Поворот у градусах. */ r?: [number, number, number];
   /** Розкид яскравості. */ jit?: number; noAo?: boolean;
   /** Вид поверхні; без нього береться з палітри за кольором. */ m?: Kind;
+}
+/** Переводить дробові трійки в цілі; якщо комірка має чотири числа, четверте лишається нулем. */
+function pack<T extends Int8Array | Uint16Array>(out: T, from: number[], scale: number): T {
+  const step = (out.length / from.length) * 3;
+  for (let i = 0, o = 0; i < from.length; i += 3, o += step) for (let n = 0; n < 3; n++) out[o + n] = Math.round(Math.min(1, from[i + n]) * scale);
+  return out;
 }
 interface Chunk { pos: number[]; nor: number[]; col: number[]; kind: number[]; index: number[]; glow: boolean; surface: boolean }
 
@@ -126,7 +139,7 @@ export class LevelBuilder {
       new THREE.Vector3(x, y + h / 2, z),
       new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0] * D, r[1] * D, r[2] * D, 'YXZ')),
       new THREE.Vector3(w, h, d)));
-    this.raw(SHAPES[shape], m, color, o);
+    this.raw((Math.max(w, d) < 0.5 && SMALL[shape]) || SHAPES[shape], m, color, o);
     if (o.c) this.collide(shape === 'box' || shape === 'wedge' || shape === 'cyl' ? SHAPES[shape] : SHAPES.box, m, o.c);
     return this;
   }
@@ -194,8 +207,9 @@ export class LevelBuilder {
     for (const k of this.chunks.values()) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(k.pos, 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(k.nor, 3));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(k.col, 3));
+      // Нормалі у 8 бітах, колір у 16: відеопам'яті йде на третину менше
+      g.setAttribute('normal', new THREE.BufferAttribute(pack(new Int8Array((k.nor.length / 3) * 4), k.nor, 127), 4, true));
+      g.setAttribute('color', new THREE.BufferAttribute(pack(new Uint16Array(k.col.length), k.col, 65535), 3, true));
       if (!k.glow) g.setAttribute('aKind', new THREE.BufferAttribute(Float32Array.from(k.kind), 1));
       g.setIndex(k.pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(k.index, 1) : new THREE.Uint16BufferAttribute(k.index, 1));
       const m = new THREE.Mesh(g, k.glow ? glow : solid);

@@ -13,7 +13,8 @@ export interface AttackData {
 /** absorb - частка заблокованої шкоди, cost - витрата витривалості на одиницю шкоди. */
 export interface BlockData { absorb: number; cost: number }
 export interface WeaponData {
-  id: string; name: string; hands: 1 | 2; trail: number;
+  id: string; name: string; trail: number;
+  /** Швидка чи повільна. Будь-яка зброя лежить в одній руці, тож щит можна носити з кожною. */ pace: 'fast' | 'slow';
   light: AttackData[]; heavy: AttackData; dashAttack: AttackData;
   /** Блок без щита. */ block: BlockData;
 }
@@ -21,7 +22,7 @@ export interface WeaponData {
 export const WEAPONS: Record<string, WeaponData> = {
   /** Порожні руки: слабко, зате швидко й дешево. */
   fists: {
-    id: 'fists', name: 'Кулаки', hands: 1, trail: 0xfff0d0,
+    id: 'fists', name: 'Кулаки', pace: 'fast', trail: 0xfff0d0,
     light: [
       { clip: 'punchL', windup: 0.12, active: 0.1, recover: 0.2, damage: 8, poise: 9, stamina: 7, reach: 1.5, arc: 90, lunge: 4, knockback: 1.6 },
       { clip: 'punchR', windup: 0.12, active: 0.1, recover: 0.22, damage: 8, poise: 9, stamina: 7, reach: 1.5, arc: 90, lunge: 4, knockback: 1.6 },
@@ -32,7 +33,7 @@ export const WEAPONS: Record<string, WeaponData> = {
     block: { absorb: 0.3, cost: 0.6 },
   },
   sword: {
-    id: 'sword', name: 'Меч', hands: 1, trail: 0x66ddff,
+    id: 'sword', name: 'Меч', pace: 'fast', trail: 0x66ddff,
     light: [
       { clip: 'slashR', windup: 0.2, active: 0.15, recover: 0.3, damage: 22, poise: 20, stamina: 13, reach: 2.2, arc: 130, lunge: 4.5, knockback: 2.5 },
       { clip: 'slashL', windup: 0.17, active: 0.15, recover: 0.3, damage: 22, poise: 20, stamina: 13, reach: 2.2, arc: 130, lunge: 4.5, knockback: 2.5 },
@@ -43,7 +44,7 @@ export const WEAPONS: Record<string, WeaponData> = {
     block: { absorb: 0.5, cost: 1.2 },
   },
   greatsword: {
-    id: 'greatsword', name: 'Дворучний меч', hands: 2, trail: 0xff9a3c,
+    id: 'greatsword', name: 'Великий меч', pace: 'slow', trail: 0xff9a3c,
     light: [
       { clip: 'bigSweepR', windup: 0.36, active: 0.2, recover: 0.4, damage: 38, poise: 40, stamina: 19, reach: 2.9, arc: 170, lunge: 4.5, knockback: 5, shake: 0.12 },
       { clip: 'bigSweepL', windup: 0.32, active: 0.2, recover: 0.45, damage: 38, poise: 40, stamina: 19, reach: 2.9, arc: 170, lunge: 4.5, knockback: 5, shake: 0.12 },

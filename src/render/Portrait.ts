@@ -40,7 +40,7 @@ export class Portrait {
     this.target.setSize(w, h);
     const a = p.yaw + this.angle, c = this.camera;
     c.aspect = w / h;
-    c.position.set(p.pos.x + Math.sin(a) * 5, p.pos.y + 1.25, p.pos.z + Math.cos(a) * 5);
+    c.position.set(p.pos.x + Math.sin(a) * 5.7, p.pos.y + 1.3, p.pos.z + Math.cos(a) * 5.7);
     c.lookAt(p.pos.x, p.pos.y + 0.78, p.pos.z);
     c.updateProjectionMatrix();
 

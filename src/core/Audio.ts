@@ -13,7 +13,6 @@ export class Audio {
   private windFilter!: BiquadFilterNode;
   private howl!: BiquadFilterNode;
   private howlGain!: GainNode;
-  private droneGain!: GainNode;
   volume = 0.7;
 
   /** Викликати з кліку: браузери блокують звук до жесту користувача. */
@@ -31,44 +30,34 @@ export class Audio {
 
     const wind = c.createBufferSource();
     wind.buffer = this.noise; wind.loop = true;
-    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 320; f.Q.value = 0.8;
+    const f = this.windFilter = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 320; f.Q.value = 0.8;
     const lfo = c.createOscillator(); lfo.frequency.value = 0.11;
     const lg = c.createGain(); lg.gain.value = 170;
     lfo.connect(lg).connect(f.frequency); lfo.start();
     this.windGain = c.createGain(); this.windGain.gain.value = 0;
     wind.connect(f).connect(this.windGain).connect(this.master); wind.start();
-
-    this.windFilter = f;
     // Завивання бурі: вузька смуга того самого шуму
     this.howl = c.createBiquadFilter(); this.howl.type = 'bandpass'; this.howl.frequency.value = 500; this.howl.Q.value = 9;
     this.howlGain = c.createGain(); this.howlGain.gain.value = 0;
     wind.connect(this.howl).connect(this.howlGain).connect(this.master);
-
-    this.droneGain = c.createGain(); this.droneGain.gain.value = 0;
-    const df = c.createBiquadFilter(); df.type = 'lowpass'; df.frequency.value = 260;
-    for (const hz of [55, 55.4, 82.4, 110.7]) {
-      const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = hz; o.connect(df); o.start();
-    }
-    df.connect(this.droneGain).connect(this.master);
   }
 
   setVolume(v: number) { this.volume = v; if (this.ctx) this.master.gain.value = v; }
 
-  /** У меню тиша: вітер і гул замовкають. */
+  /** У меню тиша: вітер замовкає. */
   hush() {
     if (!this.ctx) return;
-    for (const g of [this.windGain, this.howlGain, this.droneGain]) { g.gain.cancelScheduledValues(0); g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08); }
+    for (const g of [this.windGain, this.howlGain]) { g.gain.cancelScheduledValues(0); g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08); }
   }
 
-  /** surface 0..1: вітер назовні, гул під землею. storm і gust підсилюють вітер і завивання. */
-  ambience(surface: number, danger: number, storm = 0, gust = 0) {
+  /** Вітер просто неба: surface 0..1 (під землею тиша), storm і gust підсилюють його й додають завивання. */
+  wind(surface: number, storm = 0, gust = 0) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.windGain.gain.setTargetAtTime(0.03 + surface * 0.2 + storm * (0.1 + gust * 0.3), t, 0.4);
+    this.windGain.gain.setTargetAtTime(surface * 0.23 + storm * (0.1 + gust * 0.3), t, 0.4);
     this.windFilter.frequency.setTargetAtTime(320 + storm * gust * 380, t, 0.5);
     this.howlGain.gain.setTargetAtTime(storm * gust * gust * 0.5, t, 0.4);
     this.howl.frequency.setTargetAtTime(380 + gust * 420, t, 0.5);
-    this.droneGain.gain.setTargetAtTime(0.035 + danger * 0.07, t, 0.8);
   }
 
   private burst(freq: number, to: number, dur: number, gain: number, q = 1, type: BiquadFilterType = 'bandpass', delay = 0) {

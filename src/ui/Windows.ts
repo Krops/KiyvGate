@@ -86,15 +86,13 @@ export class CharWindow {
   hide() { this.open = false; this.el.hidden = true; }
 
   private render() {
-    const p = this.game.player, locked = this.game.gear.offLocked;
+    const p = this.game.player;
     for (const s of GEAR_SLOTS) {
-      const c = this.el.querySelector<HTMLElement>(`[data-ref="slot:${s}"]`)!, id = p.equipment[s], block = s === 'off' && locked;
-      const key = `${id}:${block}`;
+      const c = this.el.querySelector<HTMLElement>(`[data-ref="slot:${s}"]`)!, id = p.equipment[s], key = id ?? '-';
       if (c.dataset.k === key) continue;
       c.dataset.k = key;
       c.classList.toggle('has', !!id);
-      c.classList.toggle('locked', block);
-      c.innerHTML = GOODS[id ?? (block ? p.equipment.main! : SHAPE[s])].icon;
+      c.innerHTML = GOODS[id ?? SHAPE[s]].icon;
     }
     const st = p.stats, row = (k: string, v: string | number) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
     this.el.querySelector('dl')!.innerHTML = row("Здоров'я", Math.round(st.hp)) + row('Захист', `${Math.round(st.defense * 100)}%`)

@@ -5,7 +5,8 @@ import { barrel, concreteBlock, craterGlow, crate, hedgehog, lampPost, rubble, s
 import { car, marshrutka, trolleybus } from '../vehicles';
 import { house, type HouseOpts } from '../buildings';
 import { bellTower, goldenGate, square, streetFurniture } from './landmarks';
-import { DOOR_Z, GROUND as Y, SHAFT } from './layout';
+import { sideStreets } from './sidestreets';
+import { CROSS, DOOR_Z, GROUND as Y, SHAFT, SIDE_IN, SIDE_OUT, SIDE_ROAD, SIDE_X } from './layout';
 
 const X0 = -60, X1 = 60, Z0 = 15, Z1 = 375;
 /** Отвори в землі: сходи станції та вентшахта. */
@@ -45,6 +46,7 @@ export function buildSurface(c: ZoneContext) {
   bellTower(c, -27, 392);
   ventHatch(c);
   bounds(c);
+  sideStreets(c);
 }
 
 function ground(c: ZoneContext) {
@@ -57,12 +59,16 @@ function ground(c: ZoneContext) {
     const x = (xs[i] + xs[i + 1]) / 2, z = (zs[j] + zs[j + 1]) / 2;
     if (!inHole(x, z)) b.solid(x, Y - 1, z, xs[i + 1] - xs[i], 1, zs[j + 1] - zs[j]);
   }
+  for (const s of [-1, 1]) b.solid(s * 70, Y - 1, (Z0 + Z1) / 2, 20, 1, Z1 - Z0);
   const tile = (xa: number, xb: number, za: number, zb: number) => {
-    const x = (xa + xb) / 2, z = (za + zb) / 2, road = Math.abs(x) < ROAD && z > 84;
-    const far = Math.abs(x) > 34;
+    const x = (xa + xb) / 2, z = (za + zb) / 2, ax = Math.abs(x);
+    // Проїжджа частина: головна вулиця, дві бічні та провулки між ними
+    const road = (ax < ROAD && z > 84) || (Math.abs(ax - SIDE_X) < SIDE_ROAD && z > 88) || (ax > 28 && ax < SIDE_X && CROSS.some(([a, e]) => z > a && z < e));
+    const far = ax > SIDE_OUT || (ax > 34 && z < 87);
     b.box(x, Y - 0.5, z, xb - xa, 0.5, zb - za, road ? 0x4a484b : far ? 0x5c5650 : z < 84 ? 0x857a70 : 0x7c736a, { noAo: true, jit: 0.03, m: road ? 'asphalt' : far ? 'rock' : 'paving' });
   };
   const S = 4;
+  b.own(7001, () => { for (const s of [-1, 1]) for (let z = Z0; z < Z1; z += S) for (let x = 60; x < 80; x += S) tile(Math.min(s * x, s * (x + S)), Math.max(s * x, s * (x + S)), z, z + S); });
   for (let z = Z0; z < Z1; z += S) for (let x = X0; x < X1; x += S) {
     const cut = HOLES.filter((h) => h[0] < x + S && h[2] > x && h[1] < z + S && h[3] > z);
     if (!cut.length) { tile(x, x + S, z, Math.min(Z1, z + S)); continue; }
@@ -164,15 +170,15 @@ function plaza(c: ZoneContext) {
     b.sign('КАВА · ХОТ-ДОГИ', 0, 2.95, 1, 2.9, 0.5, 0, { bg: '#c45a3a', fg: '#fff0d8', size: 46, rust: true });
     b.solid(0, 0, 0, 3, 2.7, 2.2);
   });
-  // Будинки навколо площі
+  // Будинки навколо площі стоять впритул і самі є її межею
   const at = (x: number, z: number, yaw: number, o: HouseOpts) => b.at(x, Y, z, yaw, () => house(c, o));
-  at(-36, 44, 90, { bays: 8, deep: 4, floors: 6, ruin: 0.3, seed: 41, style: 'stalin', wall: TILE });
+  at(-36, 46, 90, { bays: 9, deep: 4, floors: 6, ruin: 0.3, seed: 41, style: 'stalin', wall: TILE });
   at(-36, 73, 90, { bays: 9, deep: 4, floors: 6, ruin: 0.36, seed: 42, style: 'revival', wall: ROSE, turret: 1, shops: true, address: 'ЗОЛОТОВОРІТСЬКА 6' });
-  at(36, 46, -90, { bays: 9, deep: 4, floors: 6, ruin: 0.3, seed: 43, style: 'brick', wall: YELLOW_BRICK, shops: true });
+  at(36, 47.5, -90, { bays: 10, deep: 4, floors: 6, ruin: 0.3, seed: 43, style: 'brick', wall: YELLOW_BRICK, shops: true });
   at(36, 76, -90, { bays: 9, deep: 4, floors: 5, ruin: 0.3, seed: 44, style: 'revival', wall: MINT, turret: -1, shops: true, address: 'ВОЛОДИМИРСЬКА 38' });
-  at(-20, 38, 0, { bays: 8, deep: 4, floors: 5, ruin: 0.32, seed: 45, style: 'revival', wall: OCHRE, shops: true });
-  at(7, 40, 0, { bays: 9, deep: 4, floors: 9, ruin: 0.25, seed: 46, style: 'panel', wall: PANEL });
-  at(27, 38, 0, { bays: 4, deep: 4, floors: 4, ruin: 0.4, seed: 47, style: 'brick', wall: 0xb98f58 });
+  at(-22, 38, 0, { bays: 10, deep: 4, floors: 5, ruin: 0.32, seed: 45, style: 'revival', wall: OCHRE, shops: true });
+  at(6.5, 40, 0, { bays: 9, deep: 4, floors: 9, ruin: 0.25, seed: 46, style: 'panel', wall: PANEL });
+  at(29, 38, 0, { bays: 6, deep: 4, floors: 4, ruin: 0.4, seed: 47, style: 'brick', wall: 0xb98f58 });
   // Одноповерхова крамниця, що звужує площу до вулиці
   at(-25, 97.5, 180, { bays: 5, deep: 3, floors: 1, ruin: 0, seed: 48, style: 'revival', wall: CREAM, shops: true });
 }
@@ -181,7 +187,7 @@ function street(c: ZoneContext) {
   const { b } = c;
   let no = 40;
   HOUSES.forEach(([s, z, bays, floors, style, wall, ruin, turret], i) => b.at(s * 15.5, Y, z, -s * 90, () =>
-    house(c, { bays, deep: 4, floors, ruin, seed: i + 1, style, wall, turret, shops: style !== 'panel', address: `ВОЛОДИМИРСЬКА ${(no += 1)}` })));
+    house(c, { bays, deep: 4, floors, ruin, seed: i + 1, style, wall, turret, rear: true, shops: style !== 'panel', address: `ВОЛОДИМИРСЬКА ${(no += 1)}` })));
   for (const [s, z, r] of RUBBLE) rubble(c, s * 14, Y, z, r, 34, 1.3);
   for (const [x, z] of TREES) b.at(x, Y, z, b.r(0, 360), () => tree(c, b.r(5, 7.5)));
   for (const s of [-1, 1]) {
@@ -241,15 +247,9 @@ function ventHatch(c: ZoneContext) {
   c.light(cx, Y + 3.6, z, 0xffb060, 14, 12);
 }
 
-/** Краї зони: завали та невидимі стіни, куди пізніше під'єднаються сусідні зони. */
-function bounds(c: ZoneContext) {
-  const { b } = c;
-  for (let x = -14; x <= 14; x += 4.6) rubble(c, x, Y, 356 + b.r(-1, 2), 4, 34, 4, false);
-  b.sign('ХРЕЩАТИК 800 м · ПРОХОДУ НЕМАЄ', 0, Y + 2.6, 351, 6, 0.8, 180, { bg: '#1f4a8c', fg: '#ffffff', size: 28, rust: true });
-  b.solid(0, Y, 354, 70, 20, 4);
-  for (const s of [-1, 1]) b.solid(s * 34, Y, 195, 2, 20, 330);
-  b.solid(0, Y, 30, 80, 20, 2);
-  for (const [x, z] of [[-30, 55], [-31, 58], [30, 60], [31, 63], [-29, 88], [29, 92]]) rubble(c, x, Y, z, 2.6, 24, 2);
-  // Проміжки між будинками площі
-  for (const [x, z, w, d] of [[-34, 58, 5, 8], [34, 61, 5, 6], [-7.5, 36, 4, 6], [21, 36, 3, 6]]) { rubble(c, x, Y, z, 3.4, 26, 3, false); b.solid(x, Y, z, w, 8, d); }
+/** Невидимі стіни за суцільною забудовою, щоб ніхто не прослизнув на стиках. Бічні вулиці закриває sidestreets.ts. */
+function bounds({ b }: ZoneContext) {
+  b.solid(0, Y, 355, 160, 20, 4);
+  for (const [s, end] of [[-1, 86], [1, 89]]) b.solid(s * 37.6, Y, (30 + end) / 2, 2, 20, end - 30);
+  b.solid(0, Y, 36, 80, 20, 2);
 }

@@ -54,13 +54,13 @@ export const GOODS: Record<string, ItemData> = {
   },
   metroSword: {
     id: 'metroSword', name: 'Клинок станції', slot: 'main', weapon: 'sword',
-    desc: 'Легкий одноручний меч із розпеченою жилою.',
+    desc: "Легкий меч із розпеченою жилою. Б'є швидко.",
     icon: plate(`<path d="M43 5l-2 9-22 21-6-6L34 7z" fill="${LT}"/><path d="M38 10L18 30" stroke="#57d7ff" stroke-width="2.6"/><path d="M9 24l15 15" stroke="#1d1318" stroke-width="8"/><path d="M9 24l15 15" stroke="${BR}" stroke-width="4"/>
       <path d="M14 34l-7 7" stroke="#1d1318" stroke-width="7"/><path d="M14 34l-7 7" stroke="#6b4630" stroke-width="3.4"/>`),
   },
   railSword: {
-    id: 'railSword', name: 'Рейковий дворучник', slot: 'main', weapon: 'greatsword',
-    desc: 'Викуваний із рейки метро. Займає обидві руки: щит із ним не одягнути.',
+    id: 'railSword', name: 'Рейковий меч', slot: 'main', weapon: 'greatsword',
+    desc: "Викуваний із рейки метро. Б'є повільно, зате збиває з ніг.",
     icon: plate(`<path d="M45 3l-1 13-24 23-11-11L32 4z" fill="${ST}"/><path d="M41 7L16 32" stroke="#ff9a3c" stroke-width="3"/><path d="M34 6L12 27" stroke="#8a5a40" stroke-width="3"/>
       <path d="M6 25l17 17" stroke="#1d1318" stroke-width="9"/><path d="M6 25l17 17" stroke="${BR}" stroke-width="4.6"/><path d="M12 36l-7 7" stroke="#1d1318" stroke-width="8"/><path d="M12 36l-7 7" stroke="#6b4630" stroke-width="4"/>`),
   },

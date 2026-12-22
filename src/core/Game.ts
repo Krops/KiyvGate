@@ -215,9 +215,9 @@ export class Game {
   pause() {
     if (this.mode !== 'playing') return;
     this.mode = 'paused';
-    this.audio.hush();
     this.closeWindows();
     this.input.release();
+    this.audio.hush();
     this.menu.showPause();
   }
   rest() {
@@ -319,8 +319,7 @@ export class Game {
     const s = (v: number) => Math.round(v * 4) / 4;
     this.sun.target.position.set(s(p.pos.x), s(p.pos.y), s(p.pos.z));
     this.sun.position.copy(this.sun.target.position).add(sunOffset);
-    const danger = this.enemies.some((e) => e.engaged) ? 1 : this.zones.region.ambience.danger * 0.4;
-    if (this.mode === 'playing' || this.mode === 'dialog') this.audio.ambience(this.zones.region.ambience.open, danger, this.storm.amount, this.storm.gust);
+    if (this.mode === 'playing' || this.mode === 'dialog') this.audio.wind(this.zones.region.ambience.open, this.storm.amount, this.storm.gust);
     this.hud.update(dt);
     if (this.char.open) this.portrait.draw(this.char.view);
     this.pipeline.render(this.hurt, p.deathFade, this.sun.intensity > 0.05, this.storm);

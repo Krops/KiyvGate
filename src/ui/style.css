@@ -105,9 +105,6 @@ input { accent-color: #ffd23a; }
 .char canvas { width: 100%; height: 290px; border-radius: 9px; background: #140f14; cursor: ew-resize; touch-action: none; }
 .char .slot { width: 48px; height: 48px; }
 .char .slot:not(.has) svg { opacity: .2; filter: grayscale(1); }
-.char .slot.locked { border-color: #7a2a24; }
-.char .slot.locked svg { opacity: .4; }
-.char .slot.locked::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top right, transparent 46%, #e2452f 46% 54%, transparent 54%); }
 .char .arms { grid-column: 1 / -1; display: flex; justify-content: center; gap: 8px; }
 .char dl { margin: 10px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1px 20px; font-size: 14px; }
 .char dl div { display: flex; justify-content: space-between; }

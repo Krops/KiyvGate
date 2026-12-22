@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { K, characterMaterial, glowMaterial, type Kind } from '../render/materials';
 import { clamp, lerp } from '../core/math';
 
-export const JOINTS = ['hips', 'torso', 'head', 'shR', 'elR', 'wrR', 'shL', 'elL', 'wrL', 'hipR', 'knR', 'hipL', 'knL', 'cape', 'lids', 'jaw', 'anR', 'anL'] as const;
+export const JOINTS = ['hips', 'torso', 'head', 'shR', 'elR', 'wrR', 'shL', 'elL', 'wrL', 'hipR', 'knR', 'hipL', 'knL', 'cape', 'lids', 'jaw', 'anR', 'anL', 'braid'] as const;
 export type Joint = (typeof JOINTS)[number];
 export type Vec3 = [number, number, number];
 /** Кути суглобів у градусах. Від'ємний X піднімає руку чи ногу вперед. */
@@ -17,9 +17,34 @@ export const HUMAN: RigDims = { hipY: 0.52, torso: 0.46, shoulderX: 0.32, should
 
 const PARENT: Record<Joint, Joint | null> = {
   hips: null, torso: 'hips', head: 'torso', shR: 'torso', elR: 'shR', wrR: 'elR', shL: 'torso', elL: 'shL', wrL: 'elL',
-  hipR: 'hips', knR: 'hipR', hipL: 'hips', knL: 'hipL', cape: 'torso', lids: 'head', jaw: 'head', anR: 'knR', anL: 'knL',
+  hipR: 'hips', knR: 'hipR', hipL: 'hips', knL: 'hipL', cape: 'torso', lids: 'head', jaw: 'head', anR: 'knR', anL: 'knL', braid: 'head',
 };
 const D = Math.PI / 180;
+/** Розтяг кісток по осях відносно намальованого скелета. */
+export type Frame = Partial<Record<Joint, Vec3>>;
+const ONE: Vec3 = [1, 1, 1];
+
+/** Крива через ключі [фаза 0..1, значення...], що замикається в коло. */
+function cycle(...keys: number[][]) {
+  const n = keys.length;
+  return (p: number, col = 1) => {
+    p -= Math.floor(p);
+    let i = n - 1;
+    for (let k = 0; k < n; k++) if (keys[k][0] <= p) i = k;
+    const at = (k: number) => { const m = ((k % n) + n) % n; return [keys[m][0] + Math.floor(k / n), keys[m][col]]; };
+    if (p < keys[0][0]) i = -1;
+    const [t0, a] = at(i - 1), [t1, b] = at(i), [t2, c] = at(i + 1), [t3, d] = at(i + 2);
+    const h = t2 - t1, u = (p - t1) / h, m1 = ((c - a) / (t2 - t0)) * h, m2 = ((d - b) / (t3 - t1)) * h;
+    return (2 * u ** 3 - 3 * u * u + 1) * b + (u ** 3 - 2 * u * u + u) * m1 + (3 * u * u - 2 * u ** 3) * c + (u ** 3 - u * u) * m2;
+  };
+}
+/**
+ * Біг дворфа, одна нога за цикл: стегно, коліно, стопа. 0 - п'ята торкає землі, 0,35 - відштовхнулась,
+ * далі нога летить позаду, коліно виноситься вперед до пояса і гомілка викидається під новий крок.
+ */
+const RUN_LEG = cycle([0, -38, 20, -8], [0.1, -30, 54, 0], [0.24, 6, 38, 0], [0.35, 40, 14, 34], [0.45, 46, 36, 46], [0.57, 22, 88, 34], [0.68, -14, 106, 16], [0.78, -62, 94, 4], [0.87, -90, 74, -10], [0.95, -66, 26, -20]);
+/** Таз за півцикла: просів під вагою, потім стрибок. */
+const RUN_LIFT = cycle([0, 0.02], [0.2, -0.085], [0.46, -0.03], [0.7, 0.11], [0.86, 0.13]);
 /** Висота щиколотки над підошвою і довжина стопи вперед від неї. */
 export const ANKLE = 0.07;
 const TOE = 0.15;
@@ -34,18 +59,28 @@ export class RigBuilder {
   private layers = new Map<string, { solid: THREE.BufferGeometry[]; glow: THREE.BufferGeometry[] }>();
   layer = '';
   readonly bones = {} as Record<Joint, THREE.Bone>;
+  /** Суглоби у намальованому й у справжньому скелеті. */
   private world = {} as Record<Joint, THREE.Vector3>;
+  private placed = {} as Record<Joint, THREE.Vector3>;
 
-  constructor(readonly dims: RigDims = HUMAN) {
-    const d = dims;
+  /** Справжні розміри скелета після перебудови постави. */
+  readonly dims: RigDims;
+
+  /**
+   * drawn - скелет, у якому намальовано деталі. frame розтягує кожну кістку разом з усім, що на ній:
+   * так одна й та сама модель і одяг лягають на іншу статуру.
+   */
+  constructor(drawn: RigDims = HUMAN, private frame: Frame = {}) {
+    const d = drawn;
     const local: Record<Joint, Vec3> = {
       hips: [0, d.hipY, 0], torso: [0, 0.04, 0], head: [0, d.torso, 0],
       shR: [-d.shoulderX, d.shoulderY, 0], elR: [0, -d.arm, 0], wrR: [0, -d.fore, 0],
       shL: [d.shoulderX, d.shoulderY, 0], elL: [0, -d.arm, 0], wrL: [0, -d.fore, 0],
       hipR: [-d.legX, 0, 0], knR: [0, -d.thigh, 0], hipL: [d.legX, 0, 0], knL: [0, -d.thigh, 0],
       cape: [0, d.shoulderY + 0.04, -0.2],
-      // Повіки і рот рухаються масштабом, а не поворотом
-      lids: [0, 0.355, 0], jaw: [0, 0.125, 0],
+      // LED-очі й вуса рухаються масштабом, а не поворотом
+      lids: [0, 0.262, 0], jaw: [0, 0.15, 0],
+      braid: [0, 0.48, -0.05],
       anR: [0, d.thigh + ANKLE - d.hipY, 0], anL: [0, d.thigh + ANKLE - d.hipY, 0],
     };
     for (const j of JOINTS) {
@@ -57,6 +92,19 @@ export class RigBuilder {
       const p = PARENT[j];
       this.world[j] = b.position.clone();
       if (p) { this.bones[p].add(b); this.world[j].add(this.world[p]); }
+    }
+    const k = (j: Joint) => frame[j] ?? ONE;
+    const thigh = d.thigh * k('hipR')[1], shin = (d.hipY - d.thigh - ANKLE) * k('knR')[1];
+    this.dims = {
+      hipY: thigh + shin + ANKLE, thigh, torso: d.torso * k('torso')[1], legX: d.legX * k('hips')[0],
+      shoulderX: d.shoulderX * k('torso')[0], shoulderY: d.shoulderY * k('torso')[1], arm: d.arm * k('shR')[1], fore: d.fore * k('elR')[1],
+    };
+    for (const j of JOINTS) {
+      const q = PARENT[j];
+      if (q) this.bones[j].position.multiply(new THREE.Vector3(...k(q)));
+      else this.bones[j].position.y = this.dims.hipY;
+      this.placed[j] = this.bones[j].position.clone();
+      if (q) this.placed[j].add(this.placed[q]);
     }
   }
 
@@ -104,7 +152,27 @@ export class RigBuilder {
     this.store(g, glow);
     return this;
   }
+  /** Переносить деталь з намальованого скелета у справжній, за вагами кісток. */
+  private fit(g: THREE.BufferGeometry) {
+    const P = g.attributes.position, N = g.attributes.normal, I = g.attributes.skinIndex, W = g.attributes.skinWeight;
+    const v = new THREE.Vector3(), n = new THREE.Vector3(), out = new THREE.Vector3(), no = new THREE.Vector3(), t = new THREE.Vector3(), k = new THREE.Vector3();
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i); n.fromBufferAttribute(N, i); out.set(0, 0, 0); no.set(0, 0, 0);
+      for (let c = 0; c < 4; c++) {
+        const w = W.getComponent(i, c);
+        if (!w) continue;
+        const j = JOINTS[I.getComponent(i, c)];
+        k.set(...(this.frame[j] ?? ONE));
+        out.addScaledVector(t.copy(v).sub(this.world[j]).multiply(k).add(this.placed[j]), w);
+        no.addScaledVector(t.copy(n).divide(k), w);
+      }
+      P.setXYZ(i, out.x, out.y, out.z);
+      no.normalize();
+      N.setXYZ(i, no.x, no.y, no.z);
+    }
+  }
   private store(g: THREE.BufferGeometry, glow: boolean) {
+    this.fit(g);
     if (!this.layers.has(this.layer)) this.layers.set(this.layer, { solid: [], glow: [] });
     this.layers.get(this.layer)![glow ? 'glow' : 'solid'].push(g);
   }
@@ -118,10 +186,11 @@ export class RigBuilder {
   build(o: RigOptions = {}) { return new Rig(this, this.layers, o); }
 }
 
-export interface RigOptions { rim?: number; scale?: number; idle?: Pose; stride?: number;
+export interface RigOptions {
+  /** Наскільки голова висунута вперед і втягнута в плечі. */ neck?: [number, number];
+  rim?: number; scale?: number; idle?: Pose; stride?: number;
   /** Людська пластика: пружна хода, розмах, кліпання, погляд по боках. */ lively?: boolean;
-  /** Наскільки опущені повіки у спокої. */ lids?: number;
-  /** Масштаб голови разом з обличчям, волоссям і шоломом. */ head?: number }
+  /** Масштаб голови разом з екраном і шоломом. */ head?: number }
 export interface ClipKey { t: number; pose: Pose }
 export type Clip = ClipKey[];
 
@@ -148,14 +217,21 @@ export class Rig {
   planted = false;
   /** Висота підлоги (відносно ніг персонажа) у точці x, z його власних координат. */
   ground: ((x: number, z: number) => number) | null = null;
+  private flop = 0;
+  private flopV = 0;
   private plant = 0;
   private calm = 1;
+  /** Вага опорної ноги під час бігу: вона стоїть на підлозі, а не ковзає над нею. */
+  private grip = { R: 0, L: 0 };
   private floors = { R: [0, 0], L: [0, 0] };
+  /** Зброя в правій руці: 0 - немає, 1 - легка (не задирається вгору), 2 - важка (менший розмах). */
+  hold: 0 | 1 | 2 = 0;
+  /** Щит на лівій руці: вона тримається попереду й майже не розмахує. */
+  shielded = false;
   /** Наскільки відкритий рот, 0..1. */
   mouth = 0;
   private meshes: THREE.SkinnedMesh[] = [];
   private lively: boolean;
-  private lidRest: number;
   private squash = 0;
   private squashV = 0;
   private blink = 2;
@@ -178,7 +254,6 @@ export class Rig {
     this.scale = o.scale ?? 1;
     this.stride = o.stride ?? 1;
     this.lively = !!o.lively;
-    this.lidRest = o.lids ?? 0.2;
     this.idle = o.idle ?? {};
     this.material = characterMaterial(o.rim);
     this.restY = b.dims.hipY;
@@ -207,6 +282,7 @@ export class Rig {
     this.root.scale.setScalar(this.scale);
     this.bones.head.scale.setScalar(o.head ?? 1);
     this.bones.head.position.y += (1 - (o.head ?? 1)) * 0.17; // менша голова не має тонути в комірі
+    if (o.neck) { this.bones.head.position.z += o.neck[0]; this.bones.head.position.y -= o.neck[1]; }
     for (const j of JOINTS) { this.cur[j] = [0, 0, 0]; this.target[j] = [0, 0, 0]; }
     this.locomotion(0, { speed: 0, fwd: 0, side: 0 });
     this.commit(1);
@@ -275,28 +351,50 @@ export class Rig {
     this.addTo('shR', breathe * 3 * calm, 0, -breathe * 1.6 * calm); this.addTo('shL', breathe * 3 * calm, 0, breathe * 1.6 * calm);
     this.addTo('elR', -breathe * 3 * calm);
     this.targetLift += breathe * 0.008 * calm;
+    // Постава: груди вперед, кулаки відставлені від боків
+    this.addTo('torso', 4 * calm); this.addTo('head', -4 * calm);
+    this.addTo('shR', 0, 0, -5 * calm); this.addTo('shL', 0, 0, 5 * calm);
+    this.grip.R = this.grip.L = 0;
     if (k > 0.02) {
-      this.phase += dt * (5.5 + l.speed * 1.25) * this.stride;
-      const s = Math.sin(this.phase), c = Math.cos(this.phase), side = Math.sign(s) || 1;
+      const dir = l.fwd < -0.3 ? -1 : 1, f = Math.abs(l.fwd), z = l.side, ahead = Math.max(0, l.fwd), amp = k * (0.96 + run * 0.1);
+      this.phase += dt * (6.6 + l.speed * 0.95) * this.stride * dir;
+      const turn = this.phase / (Math.PI * 2), pR = turn - Math.floor(turn), pL = (pR + 0.5) % 1;
+      const side = pR < 0.5 ? 1 : -1;
       if (side !== this.stepSide) { this.stepSide = side; this.onStep?.(); }
-      const a = (40 + run * 22) * k, dir = l.fwd < -0.3 ? -1 : 1, f = Math.abs(l.fwd) * dir, z = l.side, ahead = Math.max(0, f);
       // Бойова стійка розчиняється у ході, щоб ноги крокували рівно
-      for (const j of ['hips', 'hipR', 'hipL', 'knR', 'knL'] as const) for (let n = 0; n < 3; n++) this.target[j][n] *= 1 - 0.8 * k;
-      const bend = (c0: number) => Math.max(0, c0 * dir) * (66 + run * 40) * k + 10 * k;
-      this.addTo('hipR', -s * a * f - 12 * k * ahead, 0, s * a * 0.6 * z - 3 * k);
-      this.addTo('hipL', s * a * f - 12 * k * ahead, 0, -s * a * 0.6 * z + 3 * k);
-      this.addTo('knR', bend(c)); this.addTo('knL', bend(-c));
-      // Таз і плечі крутяться назустріч, корпус перевалюється
-      this.addTo('hips', 0, s * 11 * k * f, c * 4 * k);
-      this.addTo('torso', (8 + run * 16) * k * ahead, -s * 20 * k * f, -c * 7 * k);
-      this.addTo('head', -(6 + run * 13) * k * ahead + Math.abs(c) * 4 * k, s * 9 * k * f, c * 3 * k);
-      this.addTo('shR', s * a * 0.7 * f + run * 20, 0, -(8 + run * 14) * k); this.addTo('shL', -s * a * 0.7 * f, 0, (8 + run * 10) * k);
-      this.addTo('elR', -12 * k + run * 22); this.addTo('elL', -14 * k - run * 26);
-      this.addTo('cape', (20 + run * 44) * k + Math.sin(this.phase * 2) * 9 * k, 0, s * 8 * k);
-      this.targetLift += (Math.abs(c) * 0.1 - 0.045) * k;
+      for (const j of ['hips', 'hipR', 'hipL', 'knR', 'knL'] as const) for (let n = 0; n < 3; n++) this.target[j][n] *= 1 - k;
+      const reach = 0.3 + 0.7 * f; // боком крок коротший
+      for (const [sd, p, m] of [['R', pR, -1], ['L', pL, 1]] as const) {
+        const swing = -Math.cos((p - 0.92) * Math.PI * 2);
+        this.addTo(`hip${sd}`, RUN_LEG(p, 1) * amp * reach, 0, m * 4 * k - swing * 24 * k * z * dir);
+        this.addTo(`kn${sd}`, RUN_LEG(p, 2) * amp * (0.6 + 0.4 * f));
+        this.addTo(`an${sd}`, RUN_LEG(p, 3) * amp * f);
+        this.grip[sd] = k * clamp(Math.min((p + 0.04) / 0.06, (0.31 - p) / 0.08), 0, 1);
+      }
+      // w = 1: права рука попереду разом з лівою ногою; плечі крутяться назустріч тазу
+      const w = Math.cos((pR - 0.42) * Math.PI * 2), roll = Math.sin((pR + 0.02) * Math.PI * 2), hop = RUN_LIFT(pR * 2);
+      this.addTo('hips', 5 * k * ahead, w * 12 * k * f, -roll * 5 * k);
+      this.addTo('torso', (19 + run * 7) * k * ahead - hop * 60 * k, w * 24 * k * f, roll * 7 * k);
+      this.addTo('head', -(21 + run * 6) * k * ahead + hop * 40 * k, -w * 27 * k * f, -roll * 3 * k);
+      // Важкі руки: зігнуті, відставлені; кулак виноситься до грудей і відходить за стегно
+      const swing = k * (0.35 + 0.65 * f);
+      for (const [sd, m] of [['R', -1], ['L', 1]] as const) {
+        const u = -m * w, sh = this.target[`sh${sd}`], el = this.target[`el${sd}`];
+        const to = [-8 - u * 48, -m * (6 + u * 16), m * (22 - u * 8)];
+        const guard = sd === 'L' && this.shielded, arm = swing * (sd === 'R' && this.hold === 2 ? 0.5 : 0.92);
+        if (guard) { to[0] = -50 - u * 10; to[1] = 14; to[2] = 20; }
+        for (let n = 0; n < 3; n++) sh[n] = lerp(sh[n], to[n], arm);
+        el[0] = lerp(el[0], guard ? -84 : -62 - u * 18, arm);
+      }
+      if (this.hold === 1) this.addTo('wrR', (18 + w * 38) * k * f);
+      this.addTo('cape', (20 + run * 44) * k + hop * 90 * k, 0, roll * 8 * k);
+      this.targetLift += hop * amp;
     } else this.addTo('cape', 5 + breathe * 2.5);
     this.flutter();
 
+    // Хвостики відстають від рухів тіла: підлітають на приземленні й гойдаються
+    this.flopV += (-this.flop * 130 - this.flopV * 9 - (this.targetLift - this.lift) * 2600) * dt;
+    this.flop = clamp(this.flop + this.flopV * dt, -16, 9);
     // Пружина сплющення
     this.squashV += (-this.squash * 300 - this.squashV * 17) * dt;
     this.squash = clamp(this.squash + this.squashV * dt, -0.2, 0.2);
@@ -304,8 +402,8 @@ export class Rig {
     // Кліпання: 0,15 с раз на кілька секунд
     this.blink -= dt;
     if (this.blink < -0.15) this.blink = 1.5 + Math.random() * 3.5;
-    this.bones.lids.scale.y = this.blink < 0 ? Math.sin((-this.blink / 0.15) * Math.PI) * 0.94 + 0.06 : this.lidRest;
-    this.bones.jaw.scale.y = 0.3 + this.mouth * 1.1;
+    this.bones.lids.scale.y = (this.blink < 0 ? 1 - Math.sin((-this.blink / 0.15) * Math.PI) * 0.94 : 1) - this.mouth * 0.12;
+    this.bones.jaw.scale.y = 1 + this.mouth * 0.4;
   }
 
   /** Накласти кліп у момент t з вагою w. */
@@ -339,6 +437,11 @@ export class Rig {
       for (let n = 0; n < 3; n++) c[n] = lerp(c[n], t[n], blend);
       this.bones[j].rotation.set(c[0] * D, c[1] * D, c[2] * D);
     }
+    if (this.lively) {
+      // Хвостики пружно хитаються навколо маківки
+      const c = this.cur;
+      this.bones.braid.rotation.set((this.flop * 0.7 - (c.hips[0] + c.torso[0]) * 0.1) * D, 0, -(c.head[2] + c.torso[2]) * 0.25 * D);
+    }
     this.lift = lerp(this.lift, this.targetLift, blend);
     this.bones.hips.position.y = this.restY + this.lift;
     const still = Math.abs(this.pivot.quaternion.w) > 0.9995; // у перекаті ноги вільні
@@ -361,9 +464,16 @@ export class Rig {
       if (top - Math.min(g0, g1, heel) > 0.16) g0 = g1 = top; // край сходинки: стопа рівно на вищій
       fl[0] = lerp(fl[0], g0, Math.min(1, blend * 0.7));
       fl[1] = lerp(fl[1], g1, Math.min(1, blend * 0.7));
-      const floor = fl[0] + ANKLE, near = clamp(1.4 - Math.max(0, A.y - floor) / 0.12, 0, 1);
-      A.y = lerp(A.y, A.y < floor ? floor : lerp(A.y, floor, near * this.calm), this.plant);
-      return { hip, kn, an: this.bones[`an${side}`], H, Qh, A, f, near, slope: Math.atan2(fl[1] - fl[0], TOE) };
+      const slope = Math.atan2(fl[1] - fl[0], TOE), flat = fl[0] + ANKLE, grip = Math.max(this.calm, this.grip[side]);
+      const near = clamp(1.4 - Math.max(0, A.y - flat) / 0.12, 0, 1) * (this.lively ? grip : 1);
+      // Стопа у світі: від розслабленої до тієї, що лежить на підлозі
+      const sole = new THREE.Quaternion().setFromEuler(new THREE.Euler(-slope, Math.atan2(f.x, f.z), 0, 'YXZ'));
+      const foot = Qh.clone().multiply(kn.quaternion).multiply(this.bones[`an${side}`].quaternion).slerp(sole, near * this.plant);
+      // Відтягнутий носок чи п'ята нижчі за щиколотку: нога піднімається рівно настільки
+      const below = (z: number) => z * Math.tan(slope) - new THREE.Vector3(0, -ANKLE, z).applyQuaternion(foot).y - ANKLE;
+      const floor = flat + (this.lively ? Math.max(0, below(TOE * 1.2), below(-TOE * 0.65)) : 0);
+      A.y = lerp(A.y, A.y < floor ? floor : lerp(A.y, floor, near * grip), this.plant);
+      return { hip, kn, an: this.bones[`an${side}`], foot, H, Qh, A };
     });
     // Не дістає нога - присідає таз
     let drop = 0;
@@ -381,9 +491,7 @@ export class Rig {
       const from = new THREE.Vector3(0, -s, 0).applyQuaternion(l.kn.quaternion).add(new THREE.Vector3(0, -a, 0)).applyQuaternion(l.Qh);
       const Q = new THREE.Quaternion().setFromUnitVectors(from.normalize(), to.normalize()).multiply(l.Qh);
       l.hip.quaternion.copy(back).multiply(Q);
-      const shin = Q.multiply(l.kn.quaternion);
-      const sole = new THREE.Quaternion().setFromEuler(new THREE.Euler(-l.slope, Math.atan2(l.f.x, l.f.z), 0, 'YXZ'));
-      l.an.quaternion.copy(shin).invert().multiply(shin.clone().slerp(sole, l.near * this.plant));
+      l.an.quaternion.copy(Q.multiply(l.kn.quaternion)).invert().multiply(l.foot);
     }
   }
 

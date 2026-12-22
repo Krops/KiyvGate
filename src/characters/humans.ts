@@ -1,118 +1,52 @@
 import * as THREE from 'three';
-import { RigBuilder, type Joint, type Pose, type Rig, type RigDims, type Vec3 } from './Rig';
+import { RigBuilder, type Frame, type Joint, type Pose, type Rig, type RigDims, type Vec3 } from './Rig';
 import type { Kind } from '../render/materials';
-import { eyes } from './eyes';
-import { sculptBody, sculptHead } from './body';
+import { robotBody, robotHead, type RobotLook } from './robot';
 import { cone, cyl, drape, edgeGeo, lock, plateGeo, rbox, ring, rivetGeo, sphere, torus, trident, type Profile } from './shapes';
 
 /** Кремезна статура: короткі ноги, великі кулаки й чоботи. */
 export const STOCKY: RigDims = { hipY: 0.46, torso: 0.4, shoulderX: 0.31, shoulderY: 0.31, arm: 0.21, fore: 0.22, legX: 0.16, thigh: 0.21 };
 
-export type HairStyle = 'spikes' | 'cropped' | 'braids' | 'pigtails' | 'bald';
-/** Опис людини: обличчя, зачіска й лати складаються з цих полів. */
+/**
+ * Дворфська постава: бочкуватий торс, широкі плечі, важкі передпліччя й кулаки, товсті ноги, великі чоботи.
+ * bulk 0 - намальована статура, 1 - повна.
+ */
+const dwarf = (bulk: number): Frame => {
+  const f = (x: number, y: number, z = x): Vec3 => [1 + x * bulk, 1 + y * bulk, 1 + z * bulk];
+  const sh = f(0.2, 0.1), el = f(0.3, 0.1), wr = f(0.2, 0.14), hip = f(0.14, 0.08), kn = f(0.2, 0.08), an = f(0.2, 0, 0.22);
+  return { hips: f(0.14, 0.06, 0.22), torso: f(0.22, 0.13, 0.34), cape: f(0.2, 0.12, 0), shR: sh, shL: sh, elR: el, elL: el, wrR: wr, wrL: wr, hipR: hip, hipL: hip, knR: kn, knL: kn, anR: an, anL: an };
+};
+
+/** Опис персонажа: робот і лати поверх нього складаються з цих полів. */
 export interface HumanLook {
-  skin: number; hair: number; style: HairStyle;
+  robot: RobotLook;
   /** Латна сталь, світла окантовка, тканина під латами. */ steel: number; trim: number; cloth: number;
   scarf?: number; apron?: number;
   /** heavy - повні лати, light - кираса й один наплічник. */ armor: 'heavy' | 'light';
-  /** Нахил брів: додатний - суворий погляд. */ brow?: number; /** Колір очей. */ iris?: number;
-  moustache?: boolean; beard?: boolean; goggles?: boolean; lashes?: boolean; freckles?: boolean; patch?: boolean; helm?: boolean;
-  /** Обладунок знімний: кожна частина в окремому шарі, під нею голе тіло. */ modular?: boolean;
-  /** Головний убір мешканця. */ hat?: 'cap' | 'mask' | 'kerchief' | 'pot';
-  scale?: number; idle?: Pose;
+  helm?: boolean;
+  /** Обладунок знімний: кожна частина в окремому шарі, під нею корпус робота. */ modular?: boolean;
+  /** Головний убір мешканця. */ hat?: 'cap' | 'mask';
+  scale?: number; idle?: Pose; /** Наскільки дворфська статура, 0..1. */ bulk?: number;
 }
 
 const GLOW = 0x3ad650, LEATHER = 0x5f3f2c, DARK = 0x23262b, BRASS = 0xc99b4a;
 /** Голову змодельовано великою, а в грі вона в 1,5 раза менша. */
-const HEAD_SCALE = 1 / 1.5;
+const HEAD_SCALE = 1 / 1.6;
 const HEAD: Vec3 = [0, 0.28, 0], R: Vec3 = [0.315, 0.31, 0.295];
 const shade = (c: number, k: number) => new THREE.Color(c).multiplyScalar(k).getHex();
 
 /** Пасмо на голові: азимут (0 - чоло) і висота в градусах, куди хилиться й куди загинається. */
-function strand(b: RigBuilder, color: number, az: number, el: number, len: number, w: number, dir: Vec3, bend: Vec3, joint: Joint = 'head') {
+function strand(b: RigBuilder, color: number, az: number, el: number, len: number, w: number, dir: Vec3, bend: Vec3, fit = 1) {
   const a = THREE.MathUtils.degToRad(az), e = THREE.MathUtils.degToRad(el), d = THREE.MathUtils.RAD2DEG;
   const n = new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e));
   const y = n.clone().add(new THREE.Vector3(...dir)).normalize();
   const z = new THREE.Vector3(...bend);
   z.addScaledVector(y, -y.dot(z)).normalize();
   const r = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(y, z), y, z));
-  b.part(joint, lock, color, {
-    pos: [HEAD[0] + n.x * R[0] * 0.92, HEAD[1] + n.y * R[1] * 0.96, HEAD[2] + n.z * R[2] * 0.92],
+  b.part('head', lock, color, {
+    pos: [HEAD[0] + n.x * R[0] * 0.92 * fit, HEAD[1] + n.y * R[1] * 0.96, HEAD[2] + n.z * R[2] * 0.92 * fit],
     rot: [r.x * d, r.y * d, r.z * d], scale: [w, len, w], m: 'hair',
   });
-}
-
-function hair(b: RigBuilder, l: HumanLook) {
-  const c = l.hair;
-  if (l.style === 'bald') return;
-  // Шапка волосся закриває потилицю, чоло лишається відкритим
-  b.part('head', sphere, c, { pos: [0, 0.345, -0.055], scale: [0.335, 0.285, 0.29], m: 'hair' });
-  if (l.style === 'cropped') {
-    for (const az of [-60, -20, 20, 60]) strand(b, c, az, 52, 0.15, 0.075, [0, 0, 0.5], [0, -1, 0.3]);
-    return;
-  }
-  if (l.style === 'spikes') {
-    // Чуб нависає над чолом великими нерівними клинами
-    for (const [az, el, len, w] of [[-66, 44, 0.3, 0.11], [-38, 50, 0.31, 0.115], [-8, 54, 0.26, 0.11], [20, 52, 0.33, 0.12], [48, 46, 0.27, 0.11], [72, 40, 0.31, 0.105]])
-      strand(b, c, az, el, len, w, [az * 0.003, -0.95, 0.3], [0, -0.3, -1]);
-    // Маківка стирчить угору і назад
-    for (const [az, el, len, w] of [[-40, 66, 0.26, 0.14], [30, 70, 0.3, 0.15], [105, 58, 0.27, 0.14], [-110, 56, 0.28, 0.14], [180, 76, 0.3, 0.15], [-75, 44, 0.23, 0.12], [80, 42, 0.23, 0.12]])
-      strand(b, c, az, el, len, w, [0.15, 0.1, -0.6], [0, 1, -0.2]);
-    // Потилиця: товсті пасма вниз і вбік
-    for (const [az, el, len, w] of [[150, 46, 0.34, 0.16], [-150, 44, 0.34, 0.16], [180, 30, 0.36, 0.16], [125, 24, 0.32, 0.14], [-125, 22, 0.32, 0.14], [158, 8, 0.28, 0.14], [-158, 6, 0.28, 0.14], [105, 4, 0.24, 0.11], [-105, 2, 0.24, 0.11], [180, -8, 0.22, 0.12]])
-      strand(b, c, az, el, len, w, [0, -0.75, -0.1], [0, 0.6, -1]);
-    for (const s of [-1, 1]) strand(b, c, s * 86, 12, 0.24, 0.07, [0, -1.4, 0.2], [s, 0, 0.4]);
-    return;
-  }
-  // Проділ і пасма, що обрамляють обличчя
-  for (const s of [-1, 1]) {
-    strand(b, c, s * 14, 56, 0.26, 0.095, [s * 0.9, -0.5, 0.2], [0, -1, 0]);
-    strand(b, c, s * 50, 40, 0.24, 0.08, [s * 0.2, -0.9, 0.2], [0, -1, 0]);
-    strand(b, c, s * 80, 12, 0.2, 0.055, [0, -1.3, 0.2], [-s, 0, 0]);
-  }
-  if (l.style === 'braids') {
-    // Коса вінком
-    for (let i = 0; i < 13; i++) {
-      const a = (i / 13) * Math.PI * 2;
-      b.part('head', sphere, c, { pos: [Math.sin(a) * 0.245, 0.555 + Math.cos(a) * 0.01, -0.05 + Math.cos(a) * 0.215], rot: [0, (a * 180) / Math.PI, i % 2 ? 28 : -28], scale: [0.082, 0.05, 0.055], m: 'hair' });
-    }
-  } else for (const s of [-1, 1]) {
-    b.part('head', torus, l.scarf ?? GLOW, { pos: [s * 0.31, 0.4, -0.12], rot: [0, 70 * s, 0], scale: [0.055, 0.055, 0.1] });
-    strand(b, c, s * 108, 22, 0.36, 0.085, [s * 0.5, 0.1, -0.2], [0, -1, 0]);
-    strand(b, c, s * 112, 18, 0.28, 0.075, [s * 0.3, -0.5, -0.3], [0, -1, 0]);
-  }
-}
-
-function face(b: RigBuilder, l: HumanLook) {
-  const brow = l.brow ?? 12, dark = shade(l.skin, 0.66), rosy = new THREE.Color(l.skin).lerp(new THREE.Color(0xc8503c), 0.3).getHex();
-  const browColor = shade(l.hair, 0.7), sk = { m: 'skin' } as const;
-  sculptHead(b, l.skin, l.lashes ? 0xb0564c : shade(rosy, 0.8));
-  // Насуплений погляд: брови майже лежать на повіках, внутрішні кутики опущені
-  const frown = Math.max(12, 15 + brow * 0.5);
-  eyes(b, { at: [0.113, 0.262, 0.2], r: 0.073, out: 9, iris: l.iris ?? 0x5b7f8c, lid: l.skin, lidKind: 'skin', slant: frown * 0.8, up: l.lashes ? 21 : 15, low: l.lashes ? 20 : 16, lashes: l.lashes });
-  // Кліпання: суглоб масштабується по Y, тож повіки опускаються
-  b.pair('lids', 'lids', sphere, l.skin, { pos: [-0.113, -0.093, 0.2], scale: [0.087, 0.09, 0.087], ...sk });
-  b.pair('lids', 'lids', rbox, 0x2a1c18, { pos: [-0.12, -0.165, 0.262], rot: [0, -20, 0], scale: [0.12, 0.024, 0.03] });
-  const thin = l.lashes ? 0.6 : 1;
-  b.pair('head', 'head', sphere, browColor, { pos: [-0.08, 0.318, 0.272], rot: [-14, -16, -frown - 10], scale: [0.05, 0.026 * thin, 0.03], m: 'hair' });
-  b.pair('head', 'head', sphere, browColor, { pos: [-0.135, 0.349, 0.252], rot: [-14, -30, -frown + 3], scale: [0.068, 0.02 * thin, 0.028], m: 'hair' });
-  b.part('jaw', sphere, 0x4a1f1c, { pos: [0, 0, 0.25], scale: [0.046, 0.026, 0.018] });
-  if (l.patch) b.part('head', rbox, 0xf2dcc0, { pos: [0.168, 0.165, 0.213], rot: [4, 38, 32], scale: [0.095, 0.034, 0.018], m: 'cloth' });
-  if (l.freckles) for (const [x, y] of [[0.12, 0.18], [0.15, 0.19], [0.175, 0.175], [0.14, 0.158], [0.165, 0.155]])
-    b.pair('head', 'head', sphere, dark, { pos: [-x, y, 0.237 - (x - 0.14) * 0.6], scale: [0.007, 0.007, 0.008], ...sk });
-  if (l.moustache) for (const [w, z, r] of [[0.2, 0.272, 112], [0.15, 0.28, 124]]) b.pair('head', 'head', lock, l.hair, { pos: [0, 0.158, z], rot: [4, -20, r], scale: [0.04, w, 0.045], m: 'hair' });
-  if (l.beard) {
-    for (const [az, len] of [[-68, 0.15], [-48, 0.19], [-30, 0.22], [-10, 0.26], [10, 0.26], [30, 0.22], [48, 0.19], [68, 0.15]]) strand(b, l.hair, az, -40, len, 0.075, [0, -0.8, 0.25], [0, 0, 1]);
-    for (const [az, len] of [[-54, 0.15], [-22, 0.19], [0, 0.22], [22, 0.19], [54, 0.15]]) strand(b, shade(l.hair, 1.25), az, -28, len, 0.06, [0, -0.9, 0.35], [0, 0, 1]);
-    for (const s of [-1, 1]) strand(b, l.hair, s * 80, 4, 0.22, 0.06, [0, -1.5, 0.15], [0, 0, 1]);
-    b.pair('head', 'head', lock, l.hair, { pos: [0, 0.16, 0.268], rot: [4, -24, 106], scale: [0.04, 0.16, 0.045], m: 'hair' });
-  }
-  if (l.goggles) {
-    b.part('head', torus, LEATHER, { pos: [0, 0.43, -0.01], rot: [80, 0, 0], scale: [0.298, 0.285, 0.16], m: 'leather' });
-    b.pair('head', 'head', cyl, BRASS, { pos: [-0.1, 0.45, 0.25], rot: [72, -18, 0], scale: [0.085, 0.07, 0.085], m: 'gold' });
-    b.pair('head', 'head', ring, BRASS, { pos: [-0.105, 0.462, 0.285], rot: [-18, -18, 0], scale: 0.078, m: 'gold' });
-    b.pair('head', 'head', sphere, 0x2f8f4a, { pos: [-0.102, 0.456, 0.275], rot: [-18, -18, 0], scale: [0.064, 0.064, 0.026], m: 'eye' });
-  }
 }
 
 /** Головні убори мешканців. */
@@ -131,17 +65,6 @@ function hat(b: RigBuilder, l: HumanLook) {
     b.part('head', rbox, 0x1c3a2a, { pos: [0, 0.735, 0.21], rot: [-58, 0, 0], scale: [0.2, 0.11, 0.05], m: 'eye' });
     b.pair('head', 'head', cyl, BRASS, { pos: [-0.33, 0.42, 0], rot: [0, 0, 90], scale: [0.05, 0.05, 0.05], m: 'gold' });
     b.part('head', cyl, LEATHER, { pos: [0, 0.43, -0.02], rot: [-6, 0, 0], scale: [0.318, 0.05, 0.3], m: 'leather' });
-  } else if (l.hat === 'kerchief') {
-    // Хустка, зав'язана ззаду; вінок із коси лишається видним
-    b.part('head', plateGeo([[1.0, -0.2], [1.03, 0.1], [0.9, 0.45], [0.55, 0.82], [0.02, 0.96]], 118, 0.05), l.scarf ?? 0xd9a43a, { pos: [0, 0.315, -0.04], rot: [0, 180, 0], scale: [0.345, 0.3, 0.32], m: 'cloth' });
-    for (const s of [-1, 1]) b.part('head', lock, l.scarf ?? 0xd9a43a, { pos: [s * 0.02, 0.16, -0.32], rot: [-160, 0, s * 26], scale: [0.07, 0.24, 0.05], m: 'cloth' });
-    for (let i = 0; i < 7; i++) { const a = (-66 + i * 22) * (Math.PI / 180); b.part('head', sphere, i % 2 ? 0xc9432e : 0xe8dcc0, { pos: [Math.sin(a) * 0.29, 0.565 - Math.abs(a) * 0.03, -0.03 + Math.cos(a) * 0.25], scale: 0.038, m: 'cloth' }); }
-  } else if (l.hat === 'pot') {
-    // Оля носить завеликий шолом-казанок
-    b.part('head', plateGeo([[1.34, -0.04], [1.18, 0.06], [1.0, 0.1], [0.98, 0.4], [0.74, 0.75], [0.3, 0.95], [0.01, 0.99]], 180, 0.05), l.steel, { pos: [0, 0.42, -0.03], rot: [-10, 0, 7], scale: [0.35, 0.27, 0.34], m: 'armor' });
-    b.part('head', edgeGeo(1.34, -0.04, 180, 0.03), BRASS, { pos: [0, 0.42, -0.03], rot: [-10, 0, 7], scale: [0.35, 0.27, 0.34], m: 'gold' });
-    b.part('head', rivetGeo(1.0, 0.14, 180, 14, 0.035), BRASS, { pos: [0, 0.42, -0.03], rot: [-10, 0, 7], scale: [0.35, 0.27, 0.34], m: 'gold' });
-    b.part('head', trident, BRASS, { pos: [0.03, 0.54, 0.31], rot: [-22, 0, 7], scale: 0.11, m: 'gold' });
   }
 }
 
@@ -205,7 +128,7 @@ function helmet(b: RigBuilder, l: HumanLook) {
   plate(b, 'head', bowl(9, 36, 1.05, 5), deep, { ...at, half: 80, push: 0.1, trim: l.trim });
   b.part('head', rivetGeo(1.0, 0.36, 76, 11, 0.026), l.trim, { ...at, m: 'gold' });
   // Очі
-  b.pair('head', 'head', sphere, 0x9dffc4, { pos: [-0.112, 0.272, 0.318], rot: [0, -18, -20], scale: [0.054, 0.027, 0.016], glow: true });
+  b.pair('head', 'head', sphere, l.robot.led, { pos: [-0.112, 0.272, 0.318], rot: [0, -18, -20], scale: [0.054, 0.027, 0.016], glow: true });
   // Ребро й отвори для дихання
   for (const [e0, e1, k, w] of [[-58, -15, 1.27, 0.034], [11, 34, 1.17, 0.04]]) {
     const p = new THREE.Vector3(...onHelm(0, e0, k)), q = new THREE.Vector3(...onHelm(0, e1, k)), d = q.clone().sub(p);
@@ -230,22 +153,8 @@ function helmet(b: RigBuilder, l: HumanLook) {
   for (let i = 0; i < 3; i++) plate(b, 'head', [[1.1, -0.5], [1.06, -0.1], [0.96, 0.5]], i % 2 ? deep : l.steel, { pos: [0, 0.03 - i * 0.045, -0.02 - i * 0.01], rot: [0, 180, 0], scale: [0.31 + i * 0.016, 0.085, 0.31 + i * 0.016], half: 98, trim: l.trim });
 }
 
-/** Тіло без обладунків: суцільна шкіра зі шортами (body.ts), жетон і бинти на зап'ястках. */
-function bareBody(b: RigBuilder, l: HumanLook) {
-  const wrap = 0xe6dcc6;
-  const chest = sculptBody(b, l.skin, 0x2f6fd6, wrap);
-  b.layer = '!chest';
-  b.part('torso', cyl, BRASS, { pos: [0, 0.735 - b.jointAt('torso').y, chest + 0.008], rot: [84, 0, 0], scale: [0.027, 0.01, 0.027], m: 'gold' });
-  b.layer = '!hands';
-  // Витки бинта: кожен трохи набігає на попередній
-  const turns: Profile = [];
-  for (let i = 0; i < 6; i++) turns.push([0.92 + i * 0.012, -0.5 + i / 6], [1.0 + i * 0.014, -0.5 + (i + 0.35) / 6], [0.97 + i * 0.013, -0.5 + (i + 0.95) / 6]);
-  b.pair('elR', 'elL', plateGeo(turns, 180, 0.16), wrap, { pos: [0, -0.165, 0], rot: [4, 0, 3], scale: [0.053, 0.1, 0.054], m: 'cloth' });
-  b.layer = '';
-}
-
 export function buildHuman(l: HumanLook): Rig {
-  const b = new RigBuilder(STOCKY);
+  const b = new RigBuilder(STOCKY, dwarf(l.bulk ?? 1));
   const on = (slot: string) => { if (l.modular) b.layer = slot; };
   const heavy = l.armor === 'heavy', deep = shade(l.steel, 0.62), accent = l.scarf ?? l.cloth;
   const cl = { m: 'cloth' } as const, le = { m: 'leather' } as const, st = { m: 'armor' } as const, go = { m: 'gold' } as const;
@@ -253,8 +162,10 @@ export function buildHuman(l: HumanLook): Rig {
   on('legs');
   // --- Таз: пояс із підсумками, латна спідниця, накидка ---
   b.part('hips', rbox, l.cloth, { scale: [0.38, 0.24, 0.3], ...cl });
-  for (let i = 2; i >= 0; i--) plate(b, 'hips', [[1.06, -0.5], [1.0, 0.0], [0.93, 0.5]], i % 2 ? deep : l.steel, { pos: [0, 0.03 - i * 0.045, 0], scale: [0.222 + i * 0.013, 0.075, 0.19 + i * 0.013], trim: l.trim, thick: 0.05 });
-  b.part('hips', torus, LEATHER, { pos: [0, 0.08, 0], rot: [90, 0, 0], scale: [0.212, 0.182, 0.2], ...le });
+  b.part('hips', plateGeo([[1.12, -0.62], [1.04, -0.1], [0.94, 0.5]], 180, 0.04), deep, { pos: [0, -0.02, 0], scale: [0.232, 0.17, 0.198], m: 'mail' });
+  for (let i = 1; i >= 0; i--) plate(b, 'hips', [[1.06, -0.5], [1.0, 0.0], [0.93, 0.5]], i % 2 ? deep : l.steel, { pos: [0, 0.03 - i * 0.045, 0], scale: [0.222 + i * 0.013, 0.075, 0.19 + i * 0.013], trim: l.trim, thick: 0.05 });
+  b.part('hips', plateGeo([[1.03, -0.5], [1.08, -0.3], [1.08, 0.3], [1.03, 0.5]], 180, 0.1), LEATHER, { pos: [0, 0.08, 0], scale: [0.218, 0.095, 0.188], ...le });
+  b.part('hips', rivetGeo(1.09, 0, 180, 18, 0.05), l.trim, { pos: [0, 0.08, 0], scale: [0.218, 0.2, 0.188], ...go });
   b.part('hips', rbox, l.trim, { pos: [0, 0.08, 0.205], scale: [0.11, 0.09, 0.036], ...go });
   b.part('hips', sphere, GLOW, { pos: [0, 0.08, 0.224], scale: [0.022, 0.022, 0.012], glow: true });
   for (const [x, z, r] of [[-0.15, 0.155, -40], [0.15, 0.155, 40], [-0.13, -0.16, 215]]) {
@@ -309,10 +220,12 @@ export function buildHuman(l: HumanLook): Rig {
   }
 
   // --- Руки ---
-  pauldron(b, 'L', l, heavy ? 0.182 : 0.15, heavy ? 4 : 2, heavy);
-  if (heavy) pauldron(b, 'R', l, 0.168, 3, false);
+  pauldron(b, 'L', l, heavy ? 0.162 : 0.142, heavy ? 2 : 1, heavy);
+  if (heavy) pauldron(b, 'R', l, 0.158, 2, false);
   else { b.part('shR', sphere, l.cloth, { scale: [0.115, 0.12, 0.12], ...cl }); b.part('shR', torus, LEATHER, { pos: [0, -0.06, 0], rot: [90, 0, 0], scale: [0.085, 0.085, 0.09], ...le }); }
   b.pair('shR', 'shL', cyl, l.cloth, { pos: [0, -0.1, 0], scale: [0.072, 0.2, 0.072], ...cl });
+  // Кольчужний рукав
+  b.pair('shR', 'shL', plateGeo([[1.1, -0.5], [1.12, -0.1], [1.0, 0.5]], 180, 0.08), deep, { pos: [0, -0.095, 0], scale: [0.092, 0.17, 0.094], m: 'mail' });
   if (heavy) plate(b, ['shR', 'shL'], [[1, -0.5], [1.04, 0], [0.98, 0.5]], deep, { pos: [0, -0.125, 0], scale: [0.086, 0.1, 0.086], trim: l.trim });
   on('hands');
   // Налікітник із крилом
@@ -361,14 +274,14 @@ export function buildHuman(l: HumanLook): Rig {
   on('head');
   if (l.helm) helmet(b, l);
   on('!head');
-  if (l.modular || !l.helm) { face(b, l); hair(b, l); hat(b, l); }
-  if (l.modular) bareBody(b, l);
-  return b.build({ rim: 0xbfd4e6, scale: l.scale ?? 1, stride: 1.12, lively: true, head: HEAD_SCALE, lids: 0.05, idle: l.idle });
+  if (l.modular || !l.helm) { robotHead(b, l.robot); hat(b, l); }
+  if (l.modular) robotBody(b, l.robot);
+  return b.build({ rim: 0xbfd4e6, scale: l.scale ?? 1, stride: 1, lively: true, neck: [0.045 * (l.bulk ?? 1), 0.02 * (l.bulk ?? 1)], head: HEAD_SCALE, idle: l.idle });
 }
 
 /** Герой: глухий шолом з очима у щілині, синій плюмаж і шарф, вороновані лати з латунню. */
 export const buildWarrior = () => buildHuman({
-  skin: 0xe2b08c, hair: 0xf2f0ea, iris: 0x2f8fc8, style: 'spikes', steel: 0x8e9ba8, trim: BRASS, cloth: 0x2b2e35, scarf: 0x2f6fd6,
+  robot: { shell: 0xc9702a, accent: 0xe8dcc0, suit: 0x1f4a5a, led: 0x22c8ff, frown: 0.75 }, steel: 0x7d8a97, trim: 0xa98a58, cloth: 0x2a3a45, scarf: 0x2f6fd6,
   armor: 'heavy', helm: true, modular: true,
   idle: {
     hips: [0, 14, 0], torso: [12, -8, 0], head: [-9, -6, 0], shR: [10, 6, -26], elR: [-58, 0, 0], shL: [-26, 24, 16], elL: [-56, 0, 0],

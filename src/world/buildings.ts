@@ -13,6 +13,7 @@ export interface HouseOpts {
   /** Кутова вежечка зі шпилем: ліворуч -1, праворуч 1. */ turret?: -1 | 1;
   /** Табличка з адресою. */ address?: string;
   /** Крамниці на першому поверсі. */ shops?: boolean;
+  /** Дворовий фасад: гола стіна з вікнами, видно з провулків за будинком. */ rear?: boolean;
 }
 
 const B = 3, F = 3.1;
@@ -73,7 +74,24 @@ function draw(c: ZoneContext, o: HouseOpts) {
   }
   if (o.turret && prof[o.turret < 0 ? 0 : o.bays - 1] >= o.floors - 1) turret(c, o.turret * (W / 2 - 1.1), o, trim, w.m);
   if (o.address) b.sign(o.address, -W / 2 + 1.05, 2.72, 0.4, 1.15, 0.3, 0, { bg: '#17408f', fg: '#ffffff', border: '#ffffff', size: 74, glow: 0.4 });
+  if (o.rear) prof.forEach((h, i) => rearBay(c, X(i), h, -DP - 0.05, o));
   b.solid(0, 0, -DP / 2 + 0.1, W + 0.4, Math.max(...prof) * F, DP + 0.3);
+}
+
+/** Секція дворового фасаду: чорна цегла без оздоблення, прості вікна, подекуди двері й труба. */
+function rearBay(c: ZoneContext, x: number, h: number, z: number, o: HouseOpts) {
+  const { b } = c, panel = o.style === 'panel', color = panel ? o.wall : 0x9c7c54;
+  b.box(x, 0, z, B, h * F - 0.2, 0.3, color, { m: panel ? 'concrete' : 'brick', noAo: true, jit: 0.05 });
+  b.box(x, 0, z - 0.06, B, 0.7, 0.3, 0x5f5852, { m: 'concrete', noAo: true });
+  for (let f = 0; f < h; f++) {
+    if (f === 0 && b.chance(0.25)) { b.box(x, 0, z - 0.17, 1.1, 2.1, 0.08, 0x4a2e1e, { m: 'wood' }); b.box(x, 2.3, z - 0.6, 1.7, 0.08, 1, TIN, { m: 'roof', r: [-10, 0, 0] }); continue; }
+    if (b.chance(0.12)) continue;
+    const lit = b.chance(0.03);
+    b.box(x, f * F + 0.95, z - 0.14, 1.15, 1.5, 0.08, lit ? 0xff5a1e : b.chance(0.5) ? VOID : GLASS, { m: 'glass', glow: lit, noAo: true });
+    b.box(x, f * F + 0.95, z - 0.18, 0.07, 1.5, 0.06, FRAME, { m: 'enamel', noAo: true });
+    b.box(x, f * F + 0.84, z - 0.22, 1.4, 0.1, 0.24, 0x8d8a86, { m: 'concrete', noAo: true });
+  }
+  if (b.chance(0.22)) b.put('pipe', x + 1.3, 0.2, z - 0.24, 0.13, h * F - 1, 0.13, TIN, { m: 'enamel' });
 }
 
 // --- Вікна й деталі ---

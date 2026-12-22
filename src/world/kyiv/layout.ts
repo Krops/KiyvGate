@@ -15,3 +15,8 @@ export const tunnelX = (z: number) => TRACK_X + 8 * (1 - Math.cos(((z - ST_Z1) /
 export const DOOR_Z = tunnelZ(DOOR_RING) + RING / 2;
 /** Кругла вентшахта: x - місце героя на драбині, cx і r - вісь та радіус стовбура. */
 export const SHAFT = { x: 3.6, z: DOOR_Z, cx: 3.95, r: 1 };
+
+/** Бічні вулиці, паралельні Володимирській: вісь, півширина бруківки, фасади ближніх і дальніх будинків. */
+export const SIDE_X = 50, SIDE_ROAD = 6, SIDE_IN = 40, SIDE_OUT = 60;
+/** Провулки між трьома вулицями: [z від, z до]. */
+export const CROSS: [number, number][] = [[90.5, 99], [153, 163], [234.5, 240], [342.5, 352]];

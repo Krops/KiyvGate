@@ -10,15 +10,12 @@ export const parseRef = (r: Ref) => {
   const [kind, id] = r.split(':');
   return kind === 'bag' ? { bag: Number(id) } : { slot: id as Slot };
 };
-const twoHanded = (id?: string) => !!id && WEAPONS[GOODS[id].weapon ?? '']?.hands === 2;
 
 /** Перекладає предмети між тілом і сумкою. Усі правила одягання живуть тут. */
 export class Gear {
   constructor(private game: Game) {}
   private get worn() { return this.game.player.equipment; }
   private get bag() { return this.game.inventory.slots; }
-  /** Дворучна зброя займає й ліву руку. */
-  get offLocked() { return twoHanded(this.worn.main); }
 
   at(ref: Ref): Stack | null {
     const r = parseRef(ref);
@@ -40,21 +37,15 @@ export class Gear {
   }
 
   /** Одягнути предмет зі слота сумки; знята річ лягає на його місце. */
-  wear(i: number, sound = true): boolean {
+  wear(i: number): boolean {
     const id = this.bag[i]?.item;
     if (!id) return false;
     const slot = GOODS[id].slot;
     if (!slot) return this.fail('Це не можна одягнути');
-    if (slot === 'off' && this.offLocked) return this.fail('Дворучна зброя займає обидві руки');
-    const prev = this.worn[slot], off = twoHanded(id) ? this.worn.off : undefined;
-    const free = this.bag.indexOf(null);
-    if (prev && off && free < 0) return this.fail('У сумці немає місця для щита');
-    const one = (item?: string) => (item ? { item, count: 1 } : null);
-    this.bag[i] = one(prev ?? off);
-    if (prev && off) this.bag[free] = one(off);
-    if (off) delete this.worn.off;
+    const prev = this.worn[slot];
+    this.bag[i] = prev ? { item: prev, count: 1 } : null;
     this.worn[slot] = id;
-    return this.done(sound);
+    return this.done();
   }
   /** Зняти річ у вказаний слот сумки або в перший вільний. */
   takeOff(slot: Slot, to?: number): boolean {
@@ -91,14 +82,11 @@ export class Gear {
     this.game.audio.play('hit', 0.5);
   }
 
-  /** Швидка зміна зброї: одноручна зі щитом <-> дворучна з сумки. */
+  /** Швидка зміна зброї: швидка <-> повільна з сумки. Щит лишається в руці. */
   swapWeapon() {
-    const now = WEAPONS[GOODS[this.worn.main ?? '']?.weapon ?? 'fists'];
+    const pace = (id?: string) => WEAPONS[(id && GOODS[id].weapon) || 'fists'].pace;
     const list = this.bag.flatMap((s, i) => (s && GOODS[s.item].slot === 'main' ? [i] : []));
-    const other = list.find((i) => twoHanded(this.bag[i]!.item) !== (now.hands === 2)) ?? list[0];
-    if (other === undefined) { this.fail('У сумці немає іншої зброї'); return; }
-    if (!this.wear(other) || this.offLocked || this.worn.off) return;
-    const shield = this.bag.findIndex((s) => s && GOODS[s.item].slot === 'off');
-    if (shield >= 0) this.wear(shield, false);
+    const other = list.find((i) => pace(this.bag[i]!.item) !== pace(this.worn.main)) ?? list[0];
+    if (other === undefined) this.fail('У сумці немає іншої зброї'); else this.wear(other);
   }
 }

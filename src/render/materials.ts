@@ -8,7 +8,7 @@ import { seeded } from '../core/math';
 export const K = {
   plain: 0, brick: 1, asphalt: 2, paving: 3, enamel: 4, steel: 5, wood: 6, marble: 7, concrete: 8, cloth: 9,
   glass: 10, gold: 11, rock: 12, rust: 13, tile: 14, rustic: 15, plaster: 16, skin: 17, leather: 18, hair: 19,
-  hide: 20, bone: 21, rubber: 22, eye: 23, roof: 24, armor: 25,
+  hide: 20, bone: 21, rubber: 22, eye: 23, roof: 24, armor: 25, mail: 26, paint: 27,
 } as const;
 export type Kind = keyof typeof K;
 
@@ -83,8 +83,8 @@ vec3 sSurface(vec3 c0){
     c*=mix(.76,1.16,j)*mix(.9,1.08,C.a); c=mix(c*.0+c0*.34,c,t); c*=grime;
     sH=t*.014+C.a*.004+j*.004*t; sR=.8;
     float pud=up?smoothstep(.6,.7,A.r*.75+B.r*.25):0.; c*=mix(1.,.55,pud); sR=mix(sR,.26,pud); sH*=1.-.8*pud;
-  } else if(k==4){ // фарбований метал, місцями облізлий
-    float ch=smoothstep(.70,.74,B.r*.65+B.a*.35+(C.a-.5)*.12);
+  } else if(k==4||k==27){ // фарбований метал, місцями облізлий; 27 - майже цілий
+    float th=k==27?.085:0.; float ch=smoothstep(.70+th,.74+th,B.r*.65+B.a*.35+(C.a-.5)*.12);
     c*=mix(.86,1.06,B.a); c=mix(c,mix(vec3(.23,.09,.04),vec3(.10,.05,.035),C.a),ch);
     sR=mix(.36+.2*B.a,.92,ch); sM=mix(.25,.1,ch); sH=(1.-ch)*.006+C.a*.002*ch;
   } else if(k==25){ // вороновані лати: чистий метал, ледь потертий
@@ -136,6 +136,10 @@ vec3 sSurface(vec3 c0){
     c*=mix(.72,1.15,B.a)*mix(.9,1.05,C.a); sR=.5+.25*B.r; sH=C.a*.0025+smoothstep(0.,.2,C.b)*.0015;
   } else if(k==19){ // волосся
     float s=textureGrad(uNoise,uv*vec2(5.5,.4),dx*vec2(5.5,.4),dy*vec2(5.5,.4)).a; c*=mix(.72,1.15,s); sR=.5; sH=s*.003;
+  } else if(k==26){ // лускова кольчуга
+    vec2 q=uv/vec2(.085,.07); q.x+=mod(floor(q.y),2.)*.5; vec2 f=fract(q); float x=2.*f.x-1., e=.5*(1.-sqrt(max(0.,1.-x*x)));
+    float in1=smoothstep(e-.03,e+.1,f.y), far=smoothstep(.02,.06,w);
+    c*=mix(mix(.3,mix(1.35,.62,f.y),in1),.85,far)*mix(.85,1.12,sh1(floor(q)))*mix(1.05,.75,B.r); sR=.42; sM=.6; sH=in1*(1.-f.y)*.006;
   } else if(k==20){ // демонська шкура
     float v=smoothstep(.0,.35,C.b), l=smoothstep(.0,.25,B.b); c*=mix(.5,1.12,v)*mix(.7,1.08,l)*mix(.82,1.12,B.r); sR=.42+.3*v; sH=v*.006+l*.006;
   } else if(k==21){ c*=mix(.66,1.08,B.a)*mix(.8,1.05,smoothstep(0.,.2,C.b)); sR=.5; sH=C.a*.002;

@@ -90,8 +90,9 @@ export class Player extends Actor {
     this.stopAbility();
     this.rig.wear((slot) => !!eq[slot as keyof Equipment]);
     for (const k in this.models) this.models[k].group.visible = k === w.id;
-    this.shield.visible = this.hasShield;
-    this.rig.idle = w.hands === 2 ? { ...this.baseIdle, ...POSES.twoHandIdle } : !eq.main && !eq.off ? { ...this.baseIdle, ...POSES.fistIdle } : this.baseIdle;
+    this.shield.visible = this.rig.shielded = this.hasShield;
+    this.rig.hold = !eq.main ? 0 : w.pace === 'slow' ? 2 : 1;
+    this.rig.idle = w.pace === 'slow' ? { ...this.baseIdle, ...POSES.heavyIdle } : !eq.main && !eq.off ? { ...this.baseIdle, ...POSES.fistIdle } : this.baseIdle;
     this.trail.setColor(w.trail);
     this.combo = 0;
     // Частка здоров'я зберігається: перевдягання не лікує і не ранить.
@@ -205,7 +206,7 @@ export class Player extends Actor {
       fwd: v > 0.1 ? (f.x * this.vel.x + f.z * this.vel.z) / v : 0,
       side: v > 0.1 ? (f.z * this.vel.x - f.x * this.vel.z) / v : 0,
     });
-    if (this.blocking) this.rig.pose(this.hasShield ? POSES.blockShield : this.equipment.main ? POSES.blockTwoHand : POSES.blockFists);
+    if (this.blocking) this.rig.pose(this.hasShield ? POSES.blockShield : this.equipment.main ? POSES.blockBlade : POSES.blockFists);
     if (free && this.airTime > 0.15) this.airPose();
     if (this.landT > 0) this.rig.pose(POSES.land, this.landT / LAND_TIME);
     if (this.ability) this.ability.animate(this, this.abilityT);
