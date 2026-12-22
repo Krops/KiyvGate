@@ -146,6 +146,7 @@ export class Player extends Actor {
   airPose() {
     this.rig.pose(POSES.jumpRise);
     this.rig.pose(POSES.jumpFall, smooth(2, -4, this.vy));
+    if (this.rig.hold === 2) this.rig.pose(POSES.shoulder);
   }
   drinkFlask() {
     this.flasks--;
@@ -209,6 +210,8 @@ export class Player extends Actor {
     if (this.blocking) this.rig.pose(this.hasShield ? POSES.blockShield : this.equipment.main ? POSES.blockBlade : POSES.blockFists);
     if (free && this.airTime > 0.15) this.airPose();
     if (this.landT > 0) this.rig.pose(POSES.land, this.landT / LAND_TIME);
+    // Великий меч поза боєм лежить на плечі; після удару повертається туди не одразу
+    if (free && !this.blocking && this.rig.hold === 2) this.rig.pose(POSES.shoulder, smooth(0.25, 0.65, this.sinceAbility));
     if (this.ability) this.ability.animate(this, this.abilityT);
     if (this.staggerT > 0) this.rig.apply(CLIPS.stagger, 1 - this.staggerT / this.staggerDur);
     this.finish(dt);
